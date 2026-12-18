@@ -1,0 +1,53 @@
+name: Test and package
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux Qt libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libopengl0 libxkbcommon0
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m ruff check .
+      - run: python -m pytest -q
+      - name: Exercise native hardware collector
+        run: python -c "from hardware_list.collectors import collect; r = collect(); print({k:len(v) for k,v in r.categories.items()}); assert all(r.categories[k] for k in ('CPU','Memory','Motherboard'))"
+      - name: Build standalone application
+        run: python -m PyInstaller --noconfirm --clean --windowed --name HardwareList --paths src src/hardware_list_launcher.py
+      - name: Test packaged app and archive Linux build
+        if: runner.os == 'Linux'
+        run: |
+          timeout 120 dist/HardwareList/HardwareList --smoke-test
+          cp LICENSE README.md dist/HardwareList/
+          tar -C dist -czf HardwareList-Linux-x64.tar.gz HardwareList
+      - name: Test packaged app and archive macOS build
+        if: runner.os == 'macOS'
+        run: |
+          dist/HardwareList.app/Contents/MacOS/HardwareList --smoke-test
+          ditto -c -k --keepParent dist/HardwareList.app HardwareList-macOS-${{ runner.arch }}.zip
+      - name: Test packaged app and archive Windows build
+        if: runner.os == 'Windows'
+        run: |
+          $build = Start-Process dist/HardwareList/HardwareList.exe -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
+          if ($build.ExitCode -ne 0) { throw 'Application startup failed' }
+          Copy-Item LICENSE,README.md dist/HardwareList/
+          Compress-Archive dist/HardwareList HardwareList-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HardwareList-${{ runner.os }}-${{ runner.arch }}
+          if-no-files-found: error
+          path: |
+            HardwareList-*.zip
+            HardwareList-*.tar.gz
