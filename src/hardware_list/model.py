@@ -53,4 +53,12 @@ class Report:
         )
 
     def to_json(self):
-        return json.dumps(asdict(self), indent=2, ensure_ascii=False)
+        data = asdict(self)
+        for devices in data["categories"].values():
+            for device in devices:
+                device["fields"] = {
+                    k: v
+                    for k, v in device["fields"].items()
+                    if "serial number" not in k.lower() and "asset tag" not in k.lower()
+                }
+        return json.dumps(data, indent=2, ensure_ascii=False)

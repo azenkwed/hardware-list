@@ -6,6 +6,52 @@ from hardware_list import collectors
 from hardware_list.model import CATEGORIES, Report, display, size
 
 
+def test_link_limits_are_separate_from_negotiated_speed():
+    report = Report("Windows")
+    collectors.pci_devices(
+        report,
+        {
+            "bridge": [{"DeviceID": "ABC", "Name": "GPU"}],
+            "links": [
+                {"InstanceId": "abc", "KeyName": "DEVPKEY_PciDevice_" + key, "Data": value}
+                for key, value in dict(
+                    CurrentLinkSpeed=4, MaxLinkSpeed=5, CurrentLinkWidth=8, MaxLinkWidth=16
+                ).items()
+            ],
+        },
+    )
+    fields = report.categories["Motherboard"][0].fields
+    assert fields["Current link"] == collectors.reported_link("16.0 GT/s PCIe", "8")
+    assert fields["Maximum link"].startswith("PCIe 5.0 ×16")
+    assert collectors.link_text(0, 0) == "Not reported"
+
+
+def test_disk_layout_serial_and_partition_mapping():
+    report = Report("Windows")
+    data = {
+        "physical": [
+            {
+                "DeviceId": "4",
+                "FriendlyName": "SSD",
+                "SerialNumber": "PRIVATE",
+                "HealthStatus": "Healthy",
+            }
+        ],
+        "layout": [{"Number": 1, "PartitionStyle": "GPT", "FriendlyName": "SSD"}],
+        "disk": [{"Index": 1, "Model": "SSD", "SerialNumber": "PRIVATE"}],
+        "partition": [{"DiskNumber": 1, "PartitionNumber": 2, "DriveLetter": "D", "Size": 1024}],
+        "volume": [{"DriveLetter": "D", "FileSystemType": "NTFS"}],
+        "counters": [{"DeviceId": "4", "Temperature": 37}],
+    }
+    with patch.object(collectors.Probe, "json", return_value=data):
+        collectors.collect_windows(report)
+    (drive,) = report.categories["Storage"]
+    assert drive.fields["Serial Number"] == "PRIVATE"
+    assert drive.fields["Reliability · Temperature"] == "37 °C"
+    assert drive.fields["Partition 2 (D:) · Volume · File System Type"] == "NTFS"
+    assert "PRIVATE" not in report.to_json()
+
+
 def test_report_export_and_units():
     report = Report("Test")
     report.add("Memory", "DIMM", Capacity=size(16 * 1024**3), Speed=None)

@@ -1,9 +1,11 @@
 """Qt desktop interface. Hardware collection always runs outside the UI thread."""
 
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
+import psutil
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
@@ -14,9 +16,11 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QTabBar,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -51,6 +55,9 @@ QTabBar::tab { background: #10141d; color: #9daac0; padding: 13px 15px;
               border-bottom: 2px solid #283247; }
 QTabBar::tab:selected { color: #a4cfff; border-bottom: 2px solid #80baff; }
 QTabBar::tab:hover { color: #e7edf8; background: #1a2130; }
+QTabBar#devices::tab { background: #1a2130; padding: 9px 13px; border: none; margin-right: 3px; }
+QTabBar#devices::tab:selected { background: #294769; color: white; }
+QTabBar#devices QToolButton { background: #344967; color: white; }
 QScrollArea { border: none; background: transparent; }
 QScrollArea > QWidget > QWidget { background: #10141d; }
 QStatusBar { background: #151b27; color: #9daac0; }
@@ -66,6 +73,34 @@ def label(text, name=None):
     if name:
         widget.setObjectName(name)
     return widget
+
+
+def drive_key(device, system):
+    fields = device.fields
+    if system == "Windows":
+        number = fields.get("Number", fields.get("Index"))
+        if number is not None and number.isdigit():
+            return "PhysicalDrive" + number
+    if system == "Linux" and fields.get("Type") == "Physical disk":
+        return fields["Device"].removeprefix("/dev/")
+    if system == "Darwin" and fields.get("Disk identifier", "").startswith("disk"):
+        return fields["Disk identifier"]
+    return None
+
+
+def throughput(previous, current, elapsed):
+    if previous is None or elapsed <= 0:
+        return "Measuring read and write speeds…"
+    read = current.read_bytes - previous.read_bytes
+    write = current.write_bytes - previous.write_bytes
+    if min(read, write) < 0:
+        return "Measuring read and write speeds…"
+
+    def rate(delta):
+        value = delta / elapsed / 1e6
+        return "<0.01" if 0 < value < 0.005 else f"{value:,.2f}"
+
+    return f"Read   {rate(read)} MB/s        Write   {rate(write)} MB/s"
 
 
 class Worker(QObject):
@@ -84,6 +119,9 @@ class HardwareWindow(QMainWindow):
     def __init__(self, auto_scan=True):
         super().__init__()
         self.report = None
+        self.io_timer = QTimer(self)
+        self.io_timer.setInterval(1000)
+        self.io_timer.timeout.connect(self.update_io)
         self.thread = None
         self.setWindowTitle("Hardware List")
         self.resize(1120, 800)
@@ -121,8 +159,36 @@ class HardwareWindow(QMainWindow):
         self.tabs.setDocumentMode(True)
         self.tabs.tabBar().setDrawBase(False)
         self.pages = {}
+        self.device_tabs = {}
+        self.pickers = {}
+        self.scrolls = {}
         for category in CATEGORIES:
+            panel = QWidget()
+            panel_layout = QVBoxLayout(panel)
+            panel_layout.setContentsMargins(0, 10, 0, 0)
+            bar = QTabBar()
+            bar.setObjectName("devices")
+            bar.setAccessibleName(f"{category} devices")
+            bar.setExpanding(False)
+            bar.setDrawBase(False)
+            bar.setUsesScrollButtons(True)
+            bar.setElideMode(Qt.TextElideMode.ElideNone)
+            bar.currentChanged.connect(self.render)
+            bar.hide()
+            navigation = QHBoxLayout()
+            picker = QPushButton("Devices ▾")
+            picker.setMenu(QMenu(picker))
+            picker.menu().aboutToShow.connect(
+                lambda b=bar, p=picker: self.populate_menu(b, p.menu())
+            )
+            picker.hide()
+            self.pickers[category] = picker
+            navigation.addWidget(bar, 1)
+            navigation.addWidget(picker)
+            panel_layout.addLayout(navigation)
+            self.device_tabs[category] = bar
             scroll = QScrollArea()
+            self.scrolls[category] = scroll
             scroll.setWidgetResizable(True)
             content = QWidget()
             page = QVBoxLayout(content)
@@ -130,9 +196,10 @@ class HardwareWindow(QMainWindow):
             page.setSpacing(14)
             page.setAlignment(Qt.AlignmentFlag.AlignTop)
             scroll.setWidget(content)
-            self.tabs.addTab(scroll, category)
+            panel_layout.addWidget(scroll, 1)
+            self.tabs.addTab(panel, category)
             self.pages[category] = page
-        self.tabs.currentChanged.connect(self.render)
+        self.tabs.currentChanged.connect(self.change_section)
         layout.addWidget(self.tabs, 1)
         layout.addWidget(
             label("Read-only inspection · No account · No telemetry · Open source", "muted")
@@ -193,8 +260,36 @@ class HardwareWindow(QMainWindow):
         self.refresh_button.setEnabled(True)
         self.refresh_button.setText("Refresh")
 
+    def populate_menu(self, bar, menu):
+        menu.clear()
+        for i in range(bar.count()):
+            action = menu.addAction(f"{i + 1}  " + bar.tabToolTip(i).replace("&", "&&"))
+            action.setCheckable(True)
+            action.setChecked(i == bar.currentIndex())
+            action.triggered.connect(lambda checked=False, index=i: bar.setCurrentIndex(index))
+
+    def change_section(self, *_):
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
+        self.render()
+
+    def update_io(self):
+        try:
+            sample = (psutil.disk_io_counters(perdisk=True, nowrap=False) or {}).get(self.io_key)
+        except (OSError, psutil.Error, RuntimeError, NotImplementedError):
+            sample = None
+        now = time.monotonic()
+        if sample is None:
+            self.io_label.setText("Read and write counters unavailable")
+        else:
+            self.io_label.setText(throughput(self.io_sample, sample, now - self.io_time))
+        self.io_sample, self.io_time = sample, now
+
     def render(self, *_):
+        self.io_timer.stop()
         category = CATEGORIES[self.tabs.currentIndex()]
+        self.scrolls[category].verticalScrollBar().setValue(0)
         layout = self.pages[category]
         while layout.count():
             item = layout.takeAt(0)
@@ -216,30 +311,64 @@ class HardwareWindow(QMainWindow):
                 devices.append(
                     Device(
                         name,
-                        {"Detected": ", ".join(d.name for d in found) or "No details available"},
+                        {
+                            "Detected": ", ".join(d.name for d in found[:3])
+                            + (f" (+{len(found) - 3} more)" if len(found) > 3 else "")
+                            or "No details available"
+                        },
                     )
                 )
-        shown = 0
-        for device in devices:
-            haystack = " ".join([device.name, *device.fields.keys(), *device.fields.values()])
-            if query not in haystack.casefold():
-                continue
+        matches = [
+            (i, d)
+            for i, d in enumerate(devices)
+            if query in " ".join([d.name, *d.fields.keys(), *d.fields.values()]).casefold()
+        ]
+        self.pickers[category].setVisible(category != "Overview" and len(matches) > 1)
+        self.pickers[category].setText(f"Devices ({len(matches)})")
+        if category != "Overview" and len(devices) > 1:
+            bar = self.device_tabs[category]
+            previous = bar.tabData(bar.currentIndex())
+            bar.blockSignals(True)
+            if [bar.tabData(i) for i in range(bar.count())] != [(i, d.name) for i, d in matches]:
+                while bar.count():
+                    bar.removeTab(0)
+                for i, d in matches:
+                    name = d.name if len(d.name) < 36 else d.name[:32] + "…"
+                    index = bar.addTab(f"{i + 1}  {name.replace('&', '&&')}")
+                    bar.setTabData(index, (i, d.name))
+                    bar.setTabToolTip(index, d.name)
+                    if previous == (i, d.name):
+                        bar.setCurrentIndex(index)
+            bar.blockSignals(False)
+            bar.setVisible(bool(matches))
+            if matches:
+                matches = [matches[bar.currentIndex()]]
+        else:
+            self.device_tabs[category].hide()
+        for _, device in matches:
             card = QFrame()
             card.setObjectName("card")
             card_layout = QVBoxLayout(card)
             card_layout.setContentsMargins(20, 17, 20, 17)
             card_layout.setSpacing(12)
             card_layout.addWidget(label(device.name, "device"))
+            if category == "Storage" and (key := drive_key(device, self.report.platform)):
+                self.io_key = key
+                self.io_sample, self.io_time = None, 0
+                card_layout.addWidget(label("LIVE DISK ACTIVITY   ·   1 SECOND", "eyebrow"))
+                self.io_label = label("", "device")
+                card_layout.addWidget(self.io_label)
+                self.update_io()
+                self.io_timer.start()
             for key, value in device.fields.items():
                 row = QHBoxLayout()
                 field_label = label(key, "field")
-                field_label.setFixedWidth(175)
+                field_label.setFixedWidth(225)
                 row.addWidget(field_label, 0, Qt.AlignmentFlag.AlignTop)
                 row.addWidget(label(value), 1)
                 card_layout.addLayout(row)
             layout.addWidget(card)
-            shown += 1
-        if not shown:
+        if not matches:
             layout.addWidget(
                 label(
                     "No matching hardware."

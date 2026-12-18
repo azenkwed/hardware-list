@@ -10,10 +10,13 @@ Built with Python and Qt (PySide6), with a tab for each hardware category.
 - **Motherboard:** model, manufacturer, version, and BIOS/firmware. Macs show the system model and firmware because macOS does not expose standard PC motherboard data.
 - **Memory:** total and available RAM; module capacity, type, and speed where exposed.
 - **Graphics:** multiple GPUs, drivers, PCI details, and OS-exposed display information.
-- **Storage:** physical devices and mounted volumes, capacity, free space, and available model/interface information.
+- **Storage:** physical devices and mounted volumes, capacity, free space, and model/interface information. Select a physical disk to see live read and write throughput in decimal MB/s when the OS exposes matching counters. Idle drives can show zero. No benchmark files are written.
+- **PCIe:** filter Motherboard by PCIe to compare negotiated generation and lane width with the maximum reported by each device. A device maximum does not establish the capability of the motherboard slot. Refresh to resample link information.
 - **Network:** interfaces, connection state, reported link speed, and MTU.
 - Background scanning, manual refresh (`Ctrl+R`), per-tab filtering (`Ctrl+F` / `Cmd+F`), selectable text, and JSON export.
-- Read-only local inspection. No telemetry, accounts, remote services, serial-number collection, or automatic elevation.
+- Device tabs and a searchable list of matching devices within each category. Use the Devices menu to jump to a specific entry.
+- Windows shows board and chassis properties, firmware, PCI devices, slots, ports, memory arrays, controllers and drive layouts. Physical disks include related partitions and volume details where Windows supplies a mapping.
+- Read-only local inspection with no telemetry or automatic elevation. Hardware serial numbers and asset tags can appear on screen and are omitted from JSON exports.
 
 ## Run from source
 
@@ -48,11 +51,11 @@ Install `pciutils` for readable Linux GPU names. No `sudo` is needed to run the 
 | macOS | `system_profiler -json`, psutil | Apple Silicon uses unified memory; per-DIMM fields and PC motherboard details may not exist. |
 
 Unavailable fields and collection failures are visible in the app. A failed query does
-not prevent other sections from appearing. Scans are snapshots, not live performance
-monitoring. Frequency is a reported maximum where indicated; no benchmark, sensor
-driver, temperature measurement, or SMART health probing is performed.
+not prevent other sections from appearing. Except for live disk activity, scans are snapshots.
+Frequency is a reported maximum where indicated; no benchmark, sensor
+driver or direct SMART probing is used. Windows drive temperature, wear, errors and power-on hours depend on driver support and may require running the app as administrator. macOS reports SMART status where available.
 Exports contain hardware models, volume paths, interface names, and OS details; review
-them before sharing. IP/MAC addresses, hostnames, and hardware serials are not collected.
+them before sharing. Screenshots may contain serial numbers.
 
 ## Develop and test
 
