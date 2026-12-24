@@ -37,9 +37,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ "${{ github.actor }}" != "github-actions[bot]" ]; then
-            git add src/hardware_list/__init__.py
-            git commit -m "Bump version to $version"
-            git push origin HEAD:${{ github.ref_name }}
+          git add src/hardware_list/__init__.py
+          git commit -m "Bump version to $version"
+          git tag -a "v$version" -m "Hardware List $version"
+          git push origin HEAD:${{ github.ref_name }} "v$version"
           fi
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   test:
