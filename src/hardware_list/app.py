@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -73,6 +74,57 @@ def label(text, name=None):
     if name:
         widget.setObjectName(name)
     return widget
+
+
+def slot_summary(devices):
+    card = QFrame()
+    card.setObjectName("card")
+    grid = QGridLayout(card)
+    grid.setContentsMargins(16, 14, 16, 14)
+    grid.setHorizontalSpacing(14)
+    grid.setVerticalSpacing(12)
+    for column, title in enumerate(
+        ("DEVICE", "CONNECTION", "CURRENT LINK", "SLOT LIMIT", "MAX READ", "MAX WRITE")
+    ):
+        grid.addWidget(label(title, "eyebrow"), 0, column)
+        grid.setColumnStretch(column, (3, 2, 2, 2, 2, 2)[column])
+    for row, d in enumerate(devices, 1):
+        f = d.fields
+        location = f["Connection"].split(" · ")[0]
+        if "inferred" in f["Connection"]:
+            location += " *"
+        elif "controller port" in f["Connection"]:
+            location = f["Connection"].split(" (")[0]
+        values = [
+            d.name,
+            location,
+            f.get("Current link", "—").split(" · ")[0],
+            f.get("Slot maximum", f.get("Port maximum", "—")),
+            f.get("Rated read", "—"),
+            f.get("Rated write", "—"),
+        ]
+        for column, value in enumerate(values):
+            if column == 5 and "Rated transfer" in f:
+                continue
+            shared = column == 4 and "Rated transfer" in f
+            grid.addWidget(
+                label(f["Rated transfer"].split(" · ")[0] if shared else value),
+                row,
+                column,
+                1,
+                2 if shared else 1,
+            )
+    grid.addWidget(
+        label(
+            "* Inferred from the PCIe connection. Drive speeds are manufacturer ratings. See Storage for live activity.",
+            "muted",
+        ),
+        len(devices) + 1,
+        0,
+        1,
+        6,
+    )
+    return card
 
 
 def drive_key(device, system):
@@ -323,9 +375,19 @@ class HardwareWindow(QMainWindow):
             for i, d in enumerate(devices)
             if query in " ".join([d.name, *d.fields.keys(), *d.fields.values()]).casefold()
         ]
-        self.pickers[category].setVisible(category != "Overview" and len(matches) > 1)
+        use_tabs = category not in ("Overview", "Slot map")
+        if category == "Slot map":
+            summary = [
+                d
+                for _, d in matches
+                if "Connection" in d.fields
+                and any(k.startswith("Rated ") or k == "Slot maximum" for k in d.fields)
+            ]
+            if summary:
+                layout.addWidget(slot_summary(summary))
+        self.pickers[category].setVisible(use_tabs and len(matches) > 1)
         self.pickers[category].setText(f"Devices ({len(matches)})")
-        if category != "Overview" and len(devices) > 1:
+        if use_tabs and len(devices) > 1:
             bar = self.device_tabs[category]
             previous = bar.tabData(bar.currentIndex())
             bar.blockSignals(True)

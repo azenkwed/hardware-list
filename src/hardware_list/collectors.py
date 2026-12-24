@@ -11,6 +11,7 @@ from pathlib import Path
 import psutil
 
 from .model import Report, display, size
+from .slots import build_slot_map
 
 
 class Probe:
@@ -81,6 +82,7 @@ def collect():
             collector(report)
         except Exception as error:
             report.warnings.append(f"{collector.__name__}: {type(error).__name__}: {error}")
+    build_slot_map(report)
     return report
 
 
@@ -312,6 +314,9 @@ def pci_devices(report, data):
             Current_link=current,
             Maximum_link=maximum,
             Location=link.get("LocationInfo"),
+            PCI_path=next(
+                (p for p in (link.get("LocationPaths") or []) if p.startswith("PCIROOT")), None
+            ),
             **details(item, ("DeviceID",)),
         )
 
@@ -448,7 +453,7 @@ def collect_windows(report):
     queries["links"] = (
         "Get-PnpDevice -PresentOnly | Where-Object InstanceId -like 'PCI*' | "
         "Get-PnpDeviceProperty -KeyName DEVPKEY_PciDevice_CurrentLinkSpeed,DEVPKEY_PciDevice_MaxLinkSpeed,"
-        "DEVPKEY_PciDevice_CurrentLinkWidth,DEVPKEY_PciDevice_MaxLinkWidth,DEVPKEY_Device_LocationInfo",
+        "DEVPKEY_PciDevice_CurrentLinkWidth,DEVPKEY_PciDevice_MaxLinkWidth,DEVPKEY_Device_LocationInfo,DEVPKEY_Device_LocationPaths",
         "InstanceId,KeyName,Data",
     )
     for key, (command, properties) in queries.items():

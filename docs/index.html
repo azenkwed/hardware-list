@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Hardware List is a free desktop hardware explorer for Windows, Linux, and macOS.">
+  <title>Hardware List</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.6 system-ui, sans-serif; background: #101820; color: #e8eef2; }
+    body { max-width: 760px; margin: 0 auto; padding: 3rem 1.5rem; }
+    h1 { font-size: clamp(2.4rem, 8vw, 4rem); line-height: 1.1; margin-bottom: .5rem; }
+    h2 { margin-top: 2rem; }
+    a { color: #79d4bc; }
+    .tagline { color: #aebdc6; font-size: 1.2rem; }
+    .button { display: inline-block; padding: .7rem 1rem; margin: .4rem .5rem .4rem 0; border-radius: .5rem; background: #79d4bc; color: #10231e; font-weight: 700; text-decoration: none; }
+    li { margin: .4rem 0; }
+    footer { border-top: 1px solid #34434c; margin-top: 3rem; padding-top: 1rem; color: #aebdc6; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Hardware List</h1>
+    <p class="tagline">Explore your computer’s hardware locally on Windows 11, Linux, and macOS.</p>
+    <p>Hardware List is a free, open-source desktop app built with Python and Qt. It reads information provided by your operating system and does not send telemetry.</p>
+    <p><a class="button" href="https://github.com/azenkwed/hardware-list">View on GitHub</a>
+       <a class="button" href="https://github.com/azenkwed/hardware-list/releases">Download releases</a></p>
+    <h2>Explore</h2>
+    <ul>
+      <li>CPU, memory, motherboard, graphics, storage, PCIe, and network information</li>
+      <li>Device lists, filtering, live disk activity, and JSON export</li>
+      <li>Windows board, firmware, PCI, slot, port, and drive layout details</li>
+    </ul>
+    <h2>Build and version</h2>
+    <p>Every push advances the patch version automatically. CI builds version-named packages for Windows, Linux, and macOS. Read the <a href="https://github.com/azenkwed/hardware-list#readme">README</a> for setup, platform limitations, and build instructions.</p>
+    <footer>Licensed under MIT. Hardware List is unsigned and does not require automatic elevation.</footer>
+  </main>
+</body>
+</html>

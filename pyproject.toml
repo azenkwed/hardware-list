@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hardware-list"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A private, cross-platform desktop hardware explorer"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -16,6 +16,9 @@ dev = ["pytest>=8,<10", "ruff>=0.9,<1", "pyinstaller>=6,<7"]
 
 [project.gui-scripts]
 hardware-list = "hardware_list.app:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "hardware_list.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]

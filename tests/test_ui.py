@@ -58,7 +58,7 @@ def test_tabs_filter_and_report_rendering():
     report = Report("Test")
     report.add("Graphics", "Test GPU", Driver="123")
     window.loaded(report)
-    assert window.tabs.count() == 7
+    assert window.tabs.tabText(7) == "Slot map"
     window.tabs.setCurrentIndex(4)
     assert window.pages["Graphics"].count() == 3
     window.search.setText("missing")

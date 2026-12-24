@@ -4,7 +4,16 @@ import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
-CATEGORIES = ("Overview", "CPU", "Motherboard", "Memory", "Graphics", "Storage", "Network")
+CATEGORIES = (
+    "Overview",
+    "CPU",
+    "Motherboard",
+    "Memory",
+    "Graphics",
+    "Storage",
+    "Network",
+    "Slot map",
+)
 UNAVAILABLE = "Unavailable"
 
 

@@ -18,6 +18,20 @@ Built with Python and Qt (PySide6), with a tab for each hardware category.
 - Windows shows board and chassis properties, firmware, PCI devices, slots, ports, memory arrays, controllers and drive layouts. Physical disks include related partitions and volume details where Windows supplies a mapping.
 - Read-only local inspection with no telemetry or automatic elevation. Hardware serial numbers and asset tags can appear on screen and are omitted from JSON exports.
 
+## Slot map
+
+The map uses local device information. On the [MSI MPG B550 Gaming Plus](https://www.msi.com/Motherboard/MPG-B550-GAMING-PLUS/Specification)
+with a Ryzen 9 5950X, the app can infer the primary graphics slot from a ×16 link and
+the upper M.2 socket from the NVMe controller's direct CPU path. Adapters or risers
+can affect this inference. SATA controller numbers may differ from printed connector labels.
+Other systems show the connection details their operating system supplies.
+
+The offline ratings cover the [Samsung 970 EVO Plus 1 TB](https://download.semiconductor.samsung.com/resources/data-sheet/Samsung_NVMe_SSD_970_EVO_Plus_Data_Sheet_Rev.3.0_10129514071343.pdf#page=3),
+[Crucial MX500 CT500MX500SSD1](https://content.crucial.com/content/dam/crucial/ssd-products/mx500/flyer/crucial-mx500-ssd-productflyer-letter-en.pdf#page=4)
+and [WD20NPVT](https://static6.arrow.com/aropdfconversion/749fc4887727e98c6fbd175c3277b1878b417eab/2879-771439.pdf#page=2).
+The SSDs have separate sequential read and write ratings. WD publishes one sustained
+transfer rate. Unknown models show no rating. Actual speeds depend on workload and caching.
+
 ## Run from source
 
 Requires **Python 3.10+** and a graphical desktop. Python 3.12 is used in CI.
@@ -75,12 +89,28 @@ alone do not establish complete support for every machine.
 Run this on each target OS in the development environment:
 
 ```sh
-python -m PyInstaller --noconfirm --clean --windowed --name HardwareList --paths src src/hardware_list_launcher.py
+python scripts/package.py --smoke-test
 ```
 
-The application is placed in `dist/`. Share the entire output folder on Windows/Linux;
-macOS builds include an `.app`. Builds are unsigned; code signing, notarization, and
-installers are future distribution steps. PyInstaller does not cross-compile.
+Set `__version__` in `src/hardware_list/__init__.py` to bump the app and package version.
+The build produces `dist/HardwareList-<version>` and a matching archive. Windows and
+macOS produce `HardwareList-<version>.zip`, and Linux produces
+`HardwareList-<version>.tar.gz`. The macOS ZIP contains the `.app` bundle.
+Builds are unsigned. PyInstaller does not cross-compile.
+
+## Versioning and packages
+
+The version is stored in `src/hardware_list/__init__.py`. On each push, GitHub Actions
+increments the patch number, commits the change, then builds and smoke-tests the updated
+revision on Windows, Linux, and macOS. Packages are named `HardwareList-<version>.zip`
+on Windows and macOS, and `HardwareList-<version>.tar.gz` on Linux. CI artifacts include
+the version and platform in their download labels. Pull requests run checks and builds
+without changing the version.
+
+## Project website
+
+The GitHub Pages site source is in [docs](docs/). To publish it, set the repository's
+Pages build and deployment source to the `main` branch and `/docs` folder.
 
 ## Contributing and license
 

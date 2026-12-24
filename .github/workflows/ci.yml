@@ -1,18 +1,62 @@
 name: Test and package
 on: [push, pull_request, workflow_dispatch]
 permissions:
-  contents: read
+  contents: write
 jobs:
+  bump-version:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: bump
+        shell: bash
+        run: |
+          if [ "${{ github.actor }}" != "github-actions[bot]" ]; then
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          path = Path("src/hardware_list/__init__.py")
+          text = path.read_text()
+          match = re.search(r'__version__ = "(\d+)\.(\d+)\.(\d+)"', text)
+          if not match:
+              raise SystemExit("Version must use MAJOR.MINOR.PATCH")
+          version = f"{match[1]}.{match[2]}.{int(match[3]) + 1}"
+          path.write_text(text[:match.start()] + f'__version__ = "{version}"' + text[match.end():])
+          print(f"version={version}", file=open(__import__("os").environ["GITHUB_OUTPUT"], "a"))
+          PY
+          fi
+          version=$(python -c "from hardware_list import __version__; print(__version__)")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "${{ github.actor }}" != "github-actions[bot]" ]; then
+            git add src/hardware_list/__init__.py
+            git commit -m "Bump version to $version"
+            git push origin HEAD:${{ github.ref_name }}
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   test:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
+    needs: bump-version
+    if: always() && (needs.bump-version.result == 'success' || needs.bump-version.result == 'skipped')
     env:
+      VERSION: ${{ needs.bump-version.outputs.version }}
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.bump-version.outputs.commit || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -24,30 +68,12 @@ jobs:
       - run: python -m pytest -q
       - name: Exercise native hardware collector
         run: python -c "from hardware_list.collectors import collect; r = collect(); print({k:len(v) for k,v in r.categories.items()}); assert all(r.categories[k] for k in ('CPU','Memory','Motherboard'))"
-      - name: Build standalone application
-        run: python -m PyInstaller --noconfirm --clean --windowed --name HardwareList --paths src src/hardware_list_launcher.py
-      - name: Test packaged app and archive Linux build
-        if: runner.os == 'Linux'
-        run: |
-          timeout 120 dist/HardwareList/HardwareList --smoke-test
-          cp LICENSE README.md dist/HardwareList/
-          tar -C dist -czf HardwareList-Linux-x64.tar.gz HardwareList
-      - name: Test packaged app and archive macOS build
-        if: runner.os == 'macOS'
-        run: |
-          dist/HardwareList.app/Contents/MacOS/HardwareList --smoke-test
-          ditto -c -k --keepParent dist/HardwareList.app HardwareList-macOS-${{ runner.arch }}.zip
-      - name: Test packaged app and archive Windows build
-        if: runner.os == 'Windows'
-        run: |
-          $build = Start-Process dist/HardwareList/HardwareList.exe -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
-          if ($build.ExitCode -ne 0) { throw 'Application startup failed' }
-          Copy-Item LICENSE,README.md dist/HardwareList/
-          Compress-Archive dist/HardwareList HardwareList-Windows-x64.zip
+      - name: Build, smoke-test and archive standalone application
+        run: python scripts/package.py --smoke-test
       - uses: actions/upload-artifact@v4
         with:
-          name: HardwareList-${{ runner.os }}-${{ runner.arch }}
+          name: HardwareList-${{ env.VERSION }}-${{ runner.os }}-${{ runner.arch }}
           if-no-files-found: error
           path: |
-            HardwareList-*.zip
-            HardwareList-*.tar.gz
+            dist/HardwareList-*.zip
+            dist/HardwareList-*.tar.gz
